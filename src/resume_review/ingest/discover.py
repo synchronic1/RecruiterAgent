@@ -145,6 +145,19 @@ class DiscoveryCensus:
         }
 
 
+def _matches_reserved_name(entry: os.DirEntry[str], reserved: str) -> bool:
+    if entry.name == reserved:
+        return True
+    if entry.name.lower() != reserved.lower():
+        return False
+    # A case variant may be a distinct input on a case-sensitive volume.
+    path = Path(entry.path)
+    try:
+        return os.path.samestat(path.lstat(), path.with_name(reserved).lstat())
+    except OSError:
+        return False
+
+
 def _is_temporary_name(name: str) -> bool:
     lowered = name.lower()
     if any(name.startswith(prefix) for prefix in DISCOVERY_EXCLUDED_PREFIXES):
@@ -218,7 +231,7 @@ def iter_discovery(
                 continue
 
             if is_dir:
-                if entry.name in DISCOVERY_EXCLUDED_DIRS:
+                if any(_matches_reserved_name(entry, name) for name in DISCOVERY_EXCLUDED_DIRS):
                     yield SkippedEntry(
                         rel_path=rel_path,
                         reason=SKIP_EXCLUDED_DIR,
@@ -229,7 +242,7 @@ def iter_discovery(
                 subdirectories.append((Path(entry.path), rel_path))
                 continue
 
-            if entry.name == REPORT_FILENAME:
+            if _matches_reserved_name(entry, REPORT_FILENAME):
                 # The generated report is a projection of the database, never a
                 # submission, wherever it appears.
                 yield SkippedEntry(rel_path=rel_path, reason=SKIP_RESERVED_REPORT)
