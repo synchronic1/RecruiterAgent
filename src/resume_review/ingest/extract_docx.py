@@ -33,11 +33,12 @@ DOCX_FAILED = "EXTRACTION_FAILED"
 
 
 def parser_version() -> str:
-    """Version of the installed parser; part of the extraction cache key."""
+    """Include the table extraction revision in the parser cache key."""
     try:
-        return importlib.metadata.version("python-docx")
+        version = importlib.metadata.version("python-docx")
     except importlib.metadata.PackageNotFoundError:  # pragma: no cover - vendored build
-        return "unknown"
+        version = "unknown"
+    return f"{version}-tables-2"
 
 
 def _clean(text: str) -> str:
@@ -113,18 +114,16 @@ def extract(
 def _table_spans(table: Any, table_index: int) -> list[Span]:
     """One span per non-empty cell, in row/column order.
 
-    A horizontally merged cell is yielded once per row that owns it; the repeat is
-    skipped by identifying the underlying XML element, so a merged value does not
-    appear twice in the same row.
+    A merged cell can span rows and columns. Keep its XML element for the whole
+    table so only its first position produces a span.
     """
     spans: list[Span] = []
+    seen_cells: set[Any] = set()
     for row_index, row in enumerate(table.rows):
-        seen_cells: set[int] = set()
         for col_index, cell in enumerate(row.cells):
-            marker = id(cell._tc)  # the merged cell's own element
-            if marker in seen_cells:
+            if cell._tc in seen_cells:
                 continue
-            seen_cells.add(marker)
+            seen_cells.add(cell._tc)
             text = _clean(cell.text or "")
             if not text.strip():
                 continue
