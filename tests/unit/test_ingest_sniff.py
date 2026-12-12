@@ -48,11 +48,35 @@ def test_sniff_utf16_without_bom_is_detected_by_pattern(tmp_path: Path) -> None:
     assert result.encoding == "utf-16-le"
 
 
+@pytest.mark.parametrize(
+    ("encoding", "padding"),
+    [("utf-8", 65535), ("utf-8-sig", 65532), ("utf-16", 32766), ("utf-16-be", 32767)],
+)
+def test_sniff_path_accepts_character_split_at_header_boundary(
+    tmp_path: Path, encoding: str, padding: int
+) -> None:
+    # The 64 KiB header ends inside a UTF-8 sequence or a UTF-16 surrogate pair.
+    data = ("A" * padding + "\U0001d11e\n").encode(encoding)
+    path = tmp_path / "long.txt"
+    path.write_bytes(data)
+
+    result = sniff_path(path)
+    assert result.media_type is MediaType.TXT
+    assert result.encoding == sniff_bytes(data).encoding == encoding
+    assert result.size_bytes == len(data)
+
+
 def test_sniff_cp1252_text(tmp_path: Path) -> None:
     path = synth.write_txt(tmp_path / "c.txt", "Caf\xe9 Sample\n", encoding="cp1252")
     result = sniff_path(path)
     assert result.media_type is MediaType.TXT
     assert result.encoding == "cp1252"
+
+
+def test_sniff_complete_cp1252_ending_is_not_a_utf8_prefix(tmp_path: Path) -> None:
+    path = synth.write_txt(tmp_path / "complete.txt", "Caf\xe9", encoding="cp1252")
+    assert sniff_path(path).encoding == "cp1252"
+    assert sniff_bytes(path.read_bytes()).encoding == "cp1252"
 
 
 def test_sniff_pdf_by_magic_not_extension(tmp_path: Path) -> None:
