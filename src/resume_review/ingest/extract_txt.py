@@ -14,28 +14,28 @@ version.
 
 from __future__ import annotations
 
+import codecs
 import platform
 from pathlib import Path
 
 from ..models import DEFAULT_LIMITS, ExtractedDocument, MediaType, ResourceLimits, Span
 from ..security.untrusted import neutralize_unicode, strip_control
+from .sniff import _looks_like_utf16
 
 __all__ = ["PARSER_NAME", "parser_version", "extract", "LINE_BLOCK_LINES", "decode_text", "DECODE_ORDER"]
 
 PARSER_NAME = "resume_review.ingest.extract_txt"
 
-#: Attempted in order. ``utf-8-sig`` first so a BOM is consumed rather than
-#: becoming a spurious character; ``utf-16`` before ``cp1252`` because its BOM
-#: makes it unambiguous; ``latin-1`` last because it can decode anything and is
-#: therefore only a rescue for a file that sniffing already called text.
-DECODE_ORDER: tuple[str, ...] = ("utf-8-sig", "utf-8", "utf-16", "cp1252", "latin-1")
+#: Try UTF-16 only with a BOM or the same byte pattern accepted by sniffing.
+#: Latin-1 is a last resort because it can decode any byte sequence.
+DECODE_ORDER: tuple[str, ...] = ("utf-8-sig", "utf-16", "utf-8", "cp1252", "latin-1")
 
 LINE_BLOCK_LINES = 40
 
 
 def parser_version() -> str:
-    """The decoder is the standard library, so its version is the interpreter's."""
-    return f"python-{platform.python_version()}"
+    """Include the encoding selection revision in the extraction cache key."""
+    return f"python-{platform.python_version()}-txt-2"
 
 
 def decode_text(data: bytes) -> tuple[str, str]:
@@ -46,6 +46,14 @@ def decode_text(data: bytes) -> tuple[str, str]:
     and the chosen encoding is recorded on the result.
     """
     for encoding in DECODE_ORDER:
+        if encoding == "utf-8-sig" and not data.startswith(codecs.BOM_UTF8):
+            continue
+        if encoding == "utf-16" and not data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+            # Plain utf-16 silently assumes native byte order without a BOM.
+            pattern = _looks_like_utf16(data)
+            if pattern is None:
+                continue
+            encoding = pattern
         try:
             return data.decode(encoding), encoding
         except (UnicodeDecodeError, LookupError):
