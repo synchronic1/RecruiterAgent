@@ -113,6 +113,24 @@ def test_reserved_report_file_is_excluded(tmp_path: Path) -> None:
     assert census.skipped_reasons()[SKIP_RESERVED_REPORT] == 2
 
 
+def test_reserved_names_follow_filesystem_case_rules(tmp_path: Path) -> None:
+    synth.write_txt(tmp_path / ".REVIEW" / "generated.txt", "generated")
+    synth.write_txt(tmp_path / "REVIEW.HTML", "generated")
+    synth.write_txt(tmp_path / "input.txt", "synthetic")
+
+    census = discover(tmp_path)
+    if (tmp_path / ".review").exists():
+        assert [f.rel_path for f in census.files] == ["input.txt"]
+        assert {s.rel_path: s.reason for s in census.skipped} == {
+            ".REVIEW": SKIP_EXCLUDED_DIR,
+            "REVIEW.HTML": SKIP_RESERVED_REPORT,
+        }
+    else:
+        assert {f.rel_path for f in census.files} == {
+            ".REVIEW/generated.txt", "REVIEW.HTML", "input.txt",
+        }
+
+
 def test_reparse_point_is_never_followed(tmp_path: Path) -> None:
     root = tmp_path / "job"
     root.mkdir()
