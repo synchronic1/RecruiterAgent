@@ -229,7 +229,7 @@ def _looks_like_utf16(data: bytes) -> str | None:
     return None
 
 
-def _decode_as_text(data: bytes) -> tuple[bool, str | None]:
+def _decode_as_text(data: bytes, *, complete: bool) -> tuple[bool, str | None]:
     """Return ``(is_text, encoding)`` for a text candidate.
 
     UTF-8 (with or without BOM) and UTF-16 are recognised first because they are
@@ -239,15 +239,21 @@ def _decode_as_text(data: bytes) -> tuple[bool, str | None]:
     extraction adapter uses ``latin-1`` only as a final rescue for a file sniff
     already called TXT.
     """
+    def check_encoding(encoding: str) -> None:
+        # A header window may end inside the last character. Only a complete
+        # buffer must also end on a character boundary.
+        decoder = codecs.getincrementaldecoder(encoding)()
+        decoder.decode(data, final=complete)
+
     if data.startswith(codecs.BOM_UTF8):
         try:
-            data.decode("utf-8-sig")
+            check_encoding("utf-8-sig")
             return True, "utf-8-sig"
         except UnicodeDecodeError:
             return False, None
     if data.startswith(codecs.BOM_UTF16_LE) or data.startswith(codecs.BOM_UTF16_BE):
         try:
-            data.decode("utf-16")
+            check_encoding("utf-16")
             return True, "utf-16"
         except UnicodeDecodeError:
             return False, None
@@ -256,12 +262,12 @@ def _decode_as_text(data: bytes) -> tuple[bool, str | None]:
         if pattern is None:
             return False, None
         try:
-            data.decode(pattern)
+            check_encoding(pattern)
             return True, pattern
         except UnicodeDecodeError:
             return False, None
     try:
-        data.decode("utf-8")
+        check_encoding("utf-8")
         return True, "utf-8"
     except UnicodeDecodeError:
         pass
@@ -407,7 +413,8 @@ def sniff_bytes(
         )
         return _with_extension_verdict(result, filename, size_bytes)
 
-    is_text, encoding = _decode_as_text(data)
+    complete = size_bytes is None or size_bytes <= len(data)
+    is_text, encoding = _decode_as_text(data, complete=complete)
     if is_text:
         result = SniffResult(media_type=MediaType.TXT, detail="text", encoding=encoding)
         return _with_extension_verdict(result, filename, size_bytes)
