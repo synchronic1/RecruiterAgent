@@ -56,6 +56,28 @@ def test_txt_decode_order_and_encoding_recorded(tmp_path: Path) -> None:
     assert "Avery Sample" in document.text
 
 
+@pytest.mark.parametrize(
+    ("encoding", "text"),
+    [
+        ("utf-8", "Caf\xe9"),
+        ("utf-8-sig", "Caf\xe9"),
+        ("cp1252", "Caf\xe9"),
+        ("utf-16-le", "Item \u2022"),
+        ("utf-16-be", "Item \u2022"),
+    ],
+)
+def test_txt_preserves_detected_encoding(tmp_path: Path, encoding: str, text: str) -> None:
+    from resume_review.ingest import sniff_path
+
+    path = tmp_path / "sample.txt"
+    path.write_bytes(text.encode(encoding))
+    sniff = sniff_path(path)
+    assert sniff.encoding == encoding
+    document = extract_document(path, sniff.media_type, sniff=sniff)
+    assert document.text == text
+    assert document.hints["encoding"] == encoding
+
+
 def test_txt_spans_are_line_blocks_with_line_locators(tmp_path: Path) -> None:
     body = "\n".join(f"Synthetic line {n}" for n in range(1, 101))
     path = synth.write_txt(tmp_path / "lines.txt", body, encoding="utf-8")
