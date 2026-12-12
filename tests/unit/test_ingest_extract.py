@@ -172,6 +172,24 @@ def test_docx_extracts_paragraphs_and_table_cells(tmp_path: Path) -> None:
     assert document.hints["table_count"] == 1
 
 
+def test_docx_merged_cell_has_one_span(tmp_path: Path) -> None:
+    import docx
+
+    path = tmp_path / "merged.docx"
+    source = docx.Document()
+    table = source.add_table(rows=2, cols=3)
+    table.cell(0, 0).merge(table.cell(1, 1)).text = "Merged"
+    table.cell(0, 2).text = table.cell(1, 2).text = "Repeated"
+    source.save(str(path))
+
+    document = extract_document(path, MediaType.DOCX)
+    assert [(s.span_id, s.text) for s in document.spans] == [
+        ("tbl_0000_r00_c00", "Merged"),
+        ("tbl_0000_r00_c02", "Repeated"),
+        ("tbl_0000_r01_c02", "Repeated"),
+    ]
+
+
 def test_docx_broken_package_returns_failed_without_raising(tmp_path: Path) -> None:
     path = synth.write_broken_docx(tmp_path / "broken.docx")
     document = extract_document(path, MediaType.DOCX)
