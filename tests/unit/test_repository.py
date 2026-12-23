@@ -256,6 +256,24 @@ def test_every_repository_method_runs(repo: Repository) -> None:
     assert isinstance(repo.status_counts(), dict)
 
 
+def test_messages_with_tied_timestamps_keep_insertion_order(
+    repo: Repository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A coarse clock gives many messages one ``created_at``; IDs are random."""
+    monkeypatch.setattr(
+        "resume_review.db.repository_analysis.now_iso", lambda: "2026-01-01T00:00:00+00:00"
+    )
+    conversation = repo.get_or_create_conversation("reviewer@host")
+    bodies = [f"turn {index}" for index in range(20)]
+    for body in bodies:
+        repo.append_message(conversation["id"], "user", body)
+
+    messages = repo.list_messages(conversation["id"])
+    assert len({m["created_at"] for m in messages}) == 1
+    assert [m["body"] for m in messages] == bodies
+    assert [m["body"] for m in repo.list_messages(conversation["id"], limit=5)] == bodies[:5]
+
+
 # ---------------------------------------------------------------------------
 # Versioned writes never apply last-writer-wins
 # ---------------------------------------------------------------------------

@@ -791,9 +791,11 @@ class AnalysisRepositoryMixin:
         return message_id
 
     def list_messages(self, conversation_id: str, limit: int = 100) -> list[dict[str, Any]]:
+        # A coarse clock (Windows) gives several messages one created_at, and ids
+        # are random, so ties fall back to insertion order.
         rows = self.db.query(
             "SELECT * FROM messages WHERE conversation_id = ? AND instance_id = ? "
-            "ORDER BY created_at ASC, id ASC LIMIT ?",
+            "ORDER BY created_at ASC, rowid ASC LIMIT ?",
             (conversation_id, self.instance_id, int(limit)),
         )
         out: list[dict[str, Any]] = []
