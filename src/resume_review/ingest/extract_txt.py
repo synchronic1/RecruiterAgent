@@ -44,6 +44,9 @@ def decode_text(data: bytes) -> tuple[str, str]:
     Returns ``(text, encoding)``. ``latin-1`` cannot fail, so this function does
     not raise; a wrong encoding is far less damaging here than a failed document,
     and the chosen encoding is recorded on the result.
+
+    UTF-16 without a BOM is recognized by its NUL bytes, so text with few of them
+    (such as Chinese or Japanese) is misread as another encoding.
     """
     for encoding in DECODE_ORDER:
         if encoding == "utf-8-sig" and not data.startswith(codecs.BOM_UTF8):
