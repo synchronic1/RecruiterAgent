@@ -330,6 +330,60 @@ def test_scan_then_drain_commits_and_rescan_is_free(tmp_workspace: Path, repo: R
     assert repo.current_profile(document.id).id == profile.id
 
 
+def test_changed_parser_output_reaches_analysis_of_unchanged_bytes(
+    tmp_workspace: Path, repo: Repository, monkeypatch
+):
+    (tmp_workspace / "candidate.txt").write_text(RESUME_TEXT, encoding="utf-8")
+    activate_criteria(repo)
+    stub = StubAdapter()
+    pipeline = make_pipeline(repo, tmp_workspace, stub)
+
+    # An older parser misread the file, and the misreading was analysed.
+    with monkeypatch.context() as old:
+        old.setattr(extract_txt, "parser_version", lambda: "old")
+        old.setattr(extract_txt, "decode_text", lambda data: (f"{QUOTE} garbled", "utf-8"))
+        pipeline.scan()
+    document = repo.list_documents()[0]
+    assert pipeline.analyze_job(repo.list_jobs()[0]).status == "committed"
+
+    summary = pipeline.scan()
+    assert summary.revisions_added == 1
+    assert summary.analyses_enqueued == 1
+    document = repo.get_document(document.id)
+    assert document.current_revision == 2
+    assert document.decision_needs_recheck
+    assert "garbled" not in pipeline._spans_for(document, 2)[0].text
+    # The earlier assessment still resolves to the text it cited.
+    assert "garbled" in pipeline._spans_for(document, 1)[0].text
+
+    job = next(j for j in repo.list_jobs() if j["job_key"].endswith(":r2:c1"))
+    assert pipeline.analyze_job(job).status == "committed"
+    assert repo.current_profile(document.id).source_revision == 2
+
+    repeat = pipeline.scan()
+    assert repeat.revisions_added == 0
+    assert repeat.reused_assessments == 1
+
+
+def test_changed_parser_with_identical_spans_keeps_the_assessment(
+    tmp_workspace: Path, repo: Repository, monkeypatch
+):
+    (tmp_workspace / "candidate.txt").write_text(RESUME_TEXT, encoding="utf-8")
+    activate_criteria(repo)
+    pipeline = make_pipeline(repo, tmp_workspace, StubAdapter())
+    with monkeypatch.context() as old:
+        old.setattr(extract_txt, "parser_version", lambda: "old")
+        pipeline.scan()
+    document = repo.list_documents()[0]
+    assert pipeline.analyze_job(repo.list_jobs()[0]).status == "committed"
+
+    summary = pipeline.scan()
+    assert summary.revisions_added == 0
+    assert summary.reused_assessments == 1
+    assert repo.get_revision(document.id, 1)["parser_version"] == extract_txt.parser_version()
+    assert not repo.get_document(document.id).decision_needs_recheck
+
+
 # ---------------------------------------------------------------------------
 # Superseded results
 # ---------------------------------------------------------------------------

@@ -746,8 +746,13 @@ class Repository(AnalysisRepositoryMixin):
         span_count: int,
         char_count: int,
         page_count: int | None,
+        parser_name: str | None = None,
+        parser_version: str | None = None,
     ) -> None:
-        """Record the extraction outcome for one revision."""
+        """Record the extraction outcome, and the parser that produced it.
+
+        The parser is left as recorded when it is not given.
+        """
         if str(state) not in ("pending", "ok", "partial", "failed", "unsupported"):
             raise ValidationFailed(
                 "Unsupported extraction state.",
@@ -763,7 +768,9 @@ class Repository(AnalysisRepositoryMixin):
         ) as conn:
             cur = conn.execute(
                 "UPDATE document_revisions SET extraction_state = ?, extraction_detail = ?, "
-                "span_ref = ?, span_count = ?, char_count = ?, page_count = ? "
+                "span_ref = ?, span_count = ?, char_count = ?, page_count = ?, "
+                "parser_name = COALESCE(?, parser_name), "
+                "parser_version = COALESCE(?, parser_version) "
                 "WHERE document_id = ? AND revision = ?",
                 (
                     str(state),
@@ -772,6 +779,8 @@ class Repository(AnalysisRepositoryMixin):
                     int(span_count),
                     int(char_count),
                     page_count,
+                    parser_name,
+                    parser_version,
                     document_id,
                     int(revision),
                 ),
