@@ -403,6 +403,12 @@ class Pipeline:
                 if added:
                     summary.revisions_added += 1
                 extracted, cache_hit = self._extract(snapshot, sniff)
+                if not added:
+                    revision, added = self._refresh_extraction(
+                        document, entry, snapshot, revision, extracted
+                    )
+                    if added:
+                        summary.revisions_added += 1
             finally:
                 snapshot.cleanup()
 
@@ -420,6 +426,8 @@ class Pipeline:
                 len(extracted.spans),
                 extracted.char_count,
                 extracted.page_count,
+                parser_name=extracted.parser_name,
+                parser_version=extracted.parser_version,
             )
 
             if self._handle_extraction_outcome(document, revision, extracted, summary):
@@ -456,6 +464,39 @@ class Pipeline:
             self.repository.flag_decision_needs_recheck(
                 document.id, reason="document_changed"
             )
+        return revision, True
+
+    def _refresh_extraction(
+        self, document: Any, entry: Any, snapshot: Any, revision: int, extracted: Any
+    ) -> tuple[int, bool]:
+        """Append a revision when a changed parser reads the same bytes differently.
+
+        Analysis loads spans by the parser recorded on the revision, and stored
+        evidence cites those spans. Different spans therefore get their own revision,
+        so the old assessment keeps its source text and a new analysis is scheduled.
+        When the spans are identical (for example after a Python patch upgrade), the
+        caller records the new parser on the same revision and nothing is re-analysed.
+        """
+        row = self.repository.get_revision(document.id, revision) or {}
+        name, version = row.get("parser_name"), row.get("parser_version")
+        if not (name and version) or (name, version) == (
+            extracted.parser_name,
+            extracted.parser_version,
+        ):
+            return revision, False
+        previous = self._extraction_cache().get(snapshot.sha256, str(name), str(version))
+        if previous is not None and list(previous.spans) == list(extracted.spans):
+            return revision, False
+
+        revision = self.repository.add_revision(
+            document.id,
+            snapshot.sha256,
+            snapshot.size_bytes,
+            entry.rel_path,
+            parser_name=extracted.parser_name,
+            parser_version=extracted.parser_version,
+        )
+        self.repository.flag_decision_needs_recheck(document.id, reason="extraction_changed")
         return revision, True
 
     def _extract(self, snapshot: Any, sniff: Any) -> tuple[Any, bool]:
